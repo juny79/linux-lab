@@ -1,11 +1,13 @@
 """
-Evaluation & AI Mentor Engine (v0.4.0)
-- 선언적 state_checks 기반 상태 검증 (60점)
+Evaluation & AI Mentor Engine (v0.5.0)
+- 실제 리눅스 시스템 검사(check_live_state) 또는 선언적 state_checks 검증 (60점)
 - 과정 기반 효율성 및 MTTR 분석 (20점)
 - 포스트모템 키워드 및 재발 방지 품질 평가 (20점)
 """
 import time
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
+
+from provisioner import BaseProvisioner
 
 
 def evaluate_terminal_session(
@@ -13,32 +15,35 @@ def evaluate_terminal_session(
     session_state: Dict[str, Any],
     started_at: float,
     postmortem: str,
+    provisioner: Optional[BaseProvisioner] = None,
 ) -> Dict[str, Any]:
-    st = session_state.get("state", {})
     history: List[str] = session_state.get("command_history", [])
     mttr_sec = max(1, int(time.time() - started_at))
 
-    # 1. 선언적 state_checks 기반 상태 검증 (60점)
-    checks = scenario.get("state_checks", [])
-    state_details = []
-    for chk in checks:
-        passed = st.get(chk["key"]) == chk["expected"]
-        state_details.append({"check": chk["description"], "passed": passed})
+    # 1. 실제 리눅스 상태 검사 (provisioner.check_live_state) (60점)
+    if provisioner is not None:
+        state_details = provisioner.check_live_state(session_state, scenario)
+    else:
+        st = session_state.get("state", {})
+        state_details = [
+            {"check": chk["description"], "passed": st.get(chk["key"]) == chk["expected"]}
+            for chk in scenario.get("state_checks", [])
+        ]
 
     state_passed = bool(state_details) and all(d["passed"] for d in state_details)
     passed_count = sum(1 for d in state_details if d["passed"])
     state_score = int((passed_count / max(1, len(state_details))) * 60)
 
-    # 2. 과정 기반 효율성 (20점)
+    # 2. 과정 기반 효율성 (20점 - 실제 리눅스 탐색 명령어를 고려해 12회까지 만점 부여)
     cmd_count = len(history)
     if cmd_count == 0:
         efficiency_score = 0
-    elif cmd_count <= 8:
+    elif cmd_count <= 12:
         efficiency_score = 20
-    elif cmd_count <= 15:
-        efficiency_score = 14
+    elif cmd_count <= 22:
+        efficiency_score = 15
     else:
-        efficiency_score = 8
+        efficiency_score = 10
 
     # 3. 포스트모템 품질 평가 (20점)
     pm_lower = (postmortem or "").lower()

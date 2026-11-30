@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>linux-lab | 단계별 실무 커리큘럼 & 시나리오 플랫폼</title>
+  <title>linux-lab | 실제 Ubuntu 24.04 기반 실무 커리큘럼 플랫폼</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background-color: #0b1120; color: #e2e8f0; font-family: 'Segoe UI', sans-serif; }
@@ -12,10 +12,11 @@
 </head>
 <body class="min-h-screen flex flex-col">
   <!-- Header -->
-  <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex items-center justify-between">
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3 cursor-pointer" onclick="showCatalog()">
       <span class="text-xl font-bold text-emerald-400">🐧 linux-lab</span>
-      <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">v0.4.0 Curriculum & 12 Scenarios</span>
+      <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">v0.5.0</span>
+      <span id="runtimeBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 font-semibold">Checking OS...</span>
     </div>
     <div class="flex items-center gap-4 text-sm">
       <div id="userStats" class="text-slate-300"></div>
@@ -34,7 +35,7 @@
       <div class="mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 id="currTitle" class="text-2xl font-bold text-white">리눅스 엔지니어 실무 역량 커리큘럼</h1>
-          <p class="text-slate-400 text-sm mt-1">단일 서버 장애 복구(Junior)부터 고가용성·자동화(Mid), 커널·포렌식(Senior), 기술 거버넌스(C-Level)까지 단계별로 성장하세요.</p>
+          <p class="text-slate-400 text-sm mt-1">격리된 실제 Ubuntu 24.04 LTS 샌드박스에서 grep, awk, sed, find, ps, chmod 등 모든 리눅스 명령어로 실전 장애를 복구하세요.</p>
         </div>
         <div id="badgeList" class="flex flex-wrap gap-2"></div>
       </div>
@@ -56,7 +57,10 @@
           <span id="wsLevel" class="text-xs px-2 py-0.5 rounded bg-emerald-900 text-emerald-300 font-semibold"></span>
           <h2 id="wsTitle" class="text-xl font-bold text-white inline ml-2"></h2>
         </div>
-        <button onclick="showCatalog()" class="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded">← 커리큘럼으로</button>
+        <div class="flex items-center gap-2">
+          <button onclick="resetSandbox()" class="text-xs px-3 py-1.5 bg-amber-900/60 hover:bg-amber-800 text-amber-200 border border-amber-700/60 rounded">🔄 샌드박스 초기화</button>
+          <button onclick="showCatalog()" class="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded">← 커리큘럼으로</button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -79,9 +83,9 @@
           <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
             <div class="text-xs font-semibold text-slate-400 mb-2">실시간 노드 메트릭</div>
             <div class="space-y-2 text-xs">
-              <div>CPU: <span id="mCpu">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bCpu" class="bg-sky-500 h-2 rounded" style="width:0%"></div></div></div>
-              <div>Memory: <span id="mMem">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bMem" class="bg-purple-500 h-2 rounded" style="width:0%"></div></div></div>
-              <div>Disk / IO: <span id="mDisk">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bDisk" class="bg-rose-500 h-2 rounded" style="width:0%"></div></div></div>
+              <div>CPU: <span id="mCpu">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bCpu" class="bg-sky-500 h-2 rounded transition-all" style="width:0%"></div></div></div>
+              <div>Memory: <span id="mMem">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bMem" class="bg-purple-500 h-2 rounded transition-all" style="width:0%"></div></div></div>
+              <div>Disk / IO: <span id="mDisk">0</span>%<div class="w-full bg-slate-800 h-2 rounded mt-1"><div id="bDisk" class="bg-rose-500 h-2 rounded transition-all" style="width:0%"></div></div></div>
             </div>
           </div>
 
@@ -94,22 +98,32 @@
           </div>
         </div>
 
-        <!-- Right Panel: Terminal + Evaluation -->
+        <!-- Right Panel: Real Linux Terminal + Evaluation -->
         <div class="lg:col-span-7 flex flex-col space-y-4">
-          <div class="terminal-box border border-slate-800 rounded-lg p-4 flex-1 flex flex-col min-h-[360px]">
-            <div class="text-xs text-slate-500 pb-2 border-b border-slate-800 mb-2">SSH Connected — Isolated MicroVM Sandbox (VLAN 30 Egress Blocked)</div>
-            <div id="termOutput" class="flex-1 text-xs text-emerald-300 whitespace-pre-wrap overflow-y-auto mb-3 max-h-72"></div>
+          <div class="terminal-box border border-slate-800 rounded-lg p-4 flex-1 flex flex-col min-h-[390px]">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800 mb-2">
+              <span id="termBanner" class="text-xs text-emerald-400/90 font-semibold">SSH Connected</span>
+              <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <button type="button" onclick="quickCmd('uname -a && head -n 2 /etc/os-release')" class="px-2 py-0.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded text-slate-300">OS 확인</button>
+                <button type="button" onclick="quickCmd('ps aux')" class="px-2 py-0.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded text-slate-300">ps aux</button>
+                <button type="button" onclick="quickCmd('df -h')" class="px-2 py-0.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded text-slate-300">df -h</button>
+                <button type="button" onclick="quickCmd('ls -la')" class="px-2 py-0.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded text-slate-300">ls -la</button>
+              </div>
+            </div>
+
+            <div id="termOutput" class="flex-1 text-xs text-emerald-300 whitespace-pre-wrap overflow-y-auto mb-3 max-h-80 leading-relaxed"></div>
+
             <form onsubmit="sendCommand(event)" class="flex items-center gap-2 border-t border-slate-800 pt-2">
-              <span class="text-emerald-400 text-xs font-bold">root@lab:~#</span>
-              <input id="termInput" type="text" autocomplete="off" placeholder="명령어 입력 (예: df -h, help)" class="flex-1 bg-transparent text-xs text-white focus:outline-none" />
-              <button type="submit" class="text-xs px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-white">실행</button>
+              <span id="termPrompt" class="text-emerald-400 text-xs font-bold shrink-0">root@lab:/root#</span>
+              <input id="termInput" type="text" autocomplete="off" placeholder="실제 리눅스 명령어 입력 (↑/↓ 히스토리, 파이프 |, 리다이렉션 > 지원)" class="flex-1 bg-transparent text-xs text-white focus:outline-none" />
+              <button id="execBtn" type="submit" class="text-xs px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-white">실행</button>
             </form>
           </div>
 
           <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
-            <label class="block text-xs font-semibold text-slate-300 mb-2">포스트모템(Post-mortem) 작성 및 자동 채점 제출</label>
+            <label class="block text-xs font-semibold text-slate-300 mb-2">포스트모템(Post-mortem) 작성 및 실제 리눅스 상태 채점</label>
             <textarea id="postmortemInput" rows="2" placeholder="장애 근본 원인, 조치 내용, 재발 방지 대책을 간단히 작성하세요..." class="w-full bg-slate-950 border border-slate-800 rounded p-2 text-xs text-white mb-2"></textarea>
-            <button onclick="submitEvaluation()" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-sm font-bold text-white">조치 완료 및 자동 채점</button>
+            <button onclick="submitEvaluation()" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-sm font-bold text-white">조치 완료 및 시스템 실제 상태 검증</button>
             <div id="evalResult" class="hidden mt-3 p-3 rounded bg-slate-950 border border-slate-800 text-xs"></div>
           </div>
         </div>
@@ -135,6 +149,31 @@
     let currentSessionId = null;
     let currentScenario = null;
     let currentStageIdx = 0;
+    let cmdHistory = [];
+    let historyCursor = -1;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const input = document.getElementById('termInput');
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (cmdHistory.length && historyCursor > 0) {
+            historyCursor--;
+            input.value = cmdHistory[historyCursor];
+          }
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (historyCursor < cmdHistory.length - 1) {
+            historyCursor++;
+            input.value = cmdHistory[historyCursor];
+          } else {
+            historyCursor = cmdHistory.length;
+            input.value = '';
+          }
+        }
+      });
+      init();
+    });
 
     async function init() {
       await loadUser();
@@ -158,13 +197,20 @@
       const curr = await res.json();
       document.getElementById('currTitle').innerText = curr.title;
 
-      // Badges
+      const rb = document.getElementById('runtimeBadge');
+      if (curr.is_real_linux) {
+        rb.innerText = '🟢 Real Linux Sandbox (Ubuntu 24.04 OverlayFS)';
+        rb.className = 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 font-semibold';
+      } else {
+        rb.innerText = '🟡 Simulator Fallback Mode';
+        rb.className = 'text-xs px-2.5 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-700 font-semibold';
+      }
+
       const badgeEl = document.getElementById('badgeList');
       badgeEl.innerHTML = curr.earned_badges.length
         ? curr.earned_badges.map(b => `<span class="text-xs px-3 py-1 rounded-full bg-amber-950 text-amber-300 border border-amber-700 font-semibold">${b}</span>`).join('')
-        : `<span class="text-xs text-slate-500">트랙 3단계를 모두 평균 80점 이상 이수하면 레벨 승급 배지가 수여됩니다.</span>`;
+        : `<span class="text-xs text-slate-500">트랙 3단계를 모두 기준 점수 이상 이수하면 레벨 승급 배지가 수여됩니다.</span>`;
 
-      // 6 Competency Axes
       document.getElementById('competencyGrid').innerHTML = curr.competency_profile.map(c => `
         <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
           <div class="flex justify-between text-xs mb-1">
@@ -175,7 +221,6 @@
         </div>
       `).join('');
 
-      // Tracks & Progressive Modules
       document.getElementById('tracksContainer').innerHTML = curr.tracks.map(t => `
         <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-6">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-4 border-b border-slate-800">
@@ -250,11 +295,16 @@
       if (currentScenario.mode === 'decision') {
         openDecisionView();
       } else {
-        openTerminalView(data.metrics);
+        openTerminalView(data.metrics, data.runtime);
       }
     }
 
-    function openTerminalView(metrics) {
+    function updatePrompt(hostname, cwd) {
+      const shortCwd = cwd === '/root' ? '~' : cwd;
+      document.getElementById('termPrompt').innerText = `root@${hostname}:${shortCwd}#`;
+    }
+
+    function openTerminalView(metrics, runtime) {
       document.getElementById('workspaceView').classList.remove('hidden');
       document.getElementById('wsLevel').innerText = `${currentScenario.level} · STEP ${currentScenario.step}`;
       document.getElementById('wsTitle').innerText = currentScenario.title;
@@ -263,9 +313,19 @@
       document.getElementById('ticketPriority').innerText = currentScenario.ticket.priority;
       document.getElementById('ticketSummary').innerText = currentScenario.ticket.summary;
       document.getElementById('ticketDesc').innerText = currentScenario.ticket.description;
-      document.getElementById('termOutput').innerText = `Connected to ${currentScenario.topology[0].hostname}. Type 'help' to see available diagnostic commands.\n`;
+
+      const host = (runtime && runtime.hostname) || currentScenario.topology[0].hostname;
+      const osInfo = (runtime && runtime.os_info) || 'Linux Sandbox';
+      document.getElementById('termBanner').innerText = `🟢 ${osInfo} [Session: ${currentSessionId} | Net: Isolated]`;
+      updatePrompt(host, (runtime && runtime.cwd) || '/root');
+
+      document.getElementById('termOutput').innerText =
+        `Welcome to ${osInfo}\n` +
+        `Isolated OverlayFS Root mounted for host '${host}'.\n` +
+        `모든 표준 리눅스 명령어(ls, cd, grep, awk, sed, find, stat, ps, kill, 파이프 등)를 자유롭게 실행할 수 있습니다.\n`;
       document.getElementById('evalResult').classList.add('hidden');
       document.getElementById('postmortemInput').value = '';
+      document.getElementById('termInput').focus();
       updateMetrics(metrics);
 
       const feed = document.getElementById('slackFeed');
@@ -286,23 +346,49 @@
       document.getElementById('bDisk').style.width = m.disk + '%';
     }
 
+    function quickCmd(cmd) {
+      const input = document.getElementById('termInput');
+      input.value = cmd;
+      document.getElementById('execBtn').click();
+    }
+
     async function sendCommand(e) {
       e.preventDefault();
       const input = document.getElementById('termInput');
       const cmd = input.value.trim();
       if (!cmd) return;
+      cmdHistory.push(cmd);
+      historyCursor = cmdHistory.length;
       input.value = '';
+
+      const promptStr = document.getElementById('termPrompt').innerText;
       const outEl = document.getElementById('termOutput');
-      outEl.innerText += `\nroot@lab:~# ${cmd}\n`;
+      outEl.innerText += `\n${promptStr} ${cmd}\n`;
+      outEl.scrollTop = outEl.scrollHeight;
+
       const res = await fetch(`/api/sessions/${currentSessionId}/exec`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ command: cmd })
       });
       const data = await res.json();
-      outEl.innerText += data.output + '\n';
+      if (data.output) {
+        outEl.innerText += data.output + '\n';
+      }
       outEl.scrollTop = outEl.scrollHeight;
       updateMetrics(data.metrics);
+      if (data.hostname && data.cwd) {
+        updatePrompt(data.hostname, data.cwd);
+      }
+    }
+
+    async function resetSandbox() {
+      if (!confirm('현재 실습 환경을 초기 장애 상태로 리셋하시겠습니까?')) return;
+      const res = await fetch(`/api/sessions/${currentSessionId}/reset`, { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('termOutput').innerText += `\n[system] ${data.message}\n`;
+      updateMetrics(data.metrics);
+      updatePrompt(currentScenario.topology[0].hostname, data.cwd || '/root');
     }
 
     async function requestHint() {
@@ -330,7 +416,7 @@
       el.classList.remove('hidden');
       el.innerHTML = `
         <div class="font-bold text-sm ${data.passed ? 'text-emerald-400' : 'text-rose-400'}">
-          ${data.passed ? '✅ 장애 복구 성공!' : '❌ 아직 복구가 완료되지 않았습니다.'} (총점: ${data.total_score}점 / MTTR: ${data.mttr_seconds}초)
+          ${data.passed ? '✅ 실제 리눅스 시스템 검증 통과!' : '❌ 아직 일부 시스템 상태가 복구되지 않았습니다.'} (총점: ${data.total_score}점 / MTTR: ${data.mttr_seconds}초)
         </div>
         <ul class="mt-2 space-y-1">
           ${data.state_details.map(d => `<li>${d.passed ? '✔️' : '✖️'} ${d.check}</li>`).join('')}
@@ -396,8 +482,6 @@
       renderStage(data.feedback);
       loadUser();
     }
-
-    init();
   </script>
 </body>
 </html>

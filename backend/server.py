@@ -1,7 +1,7 @@
 """
-linux-lab Backend API Server (v0.4.0 - Python 3.13 Standard Library)
-- 레벨별 표준 커리큘럼(Junior ~ C-Level), 선수 과목(Prerequisites), 승급 배지 및 6대 역량 산출 API
-- 선언적 Scenario-as-Code 로더, 터미널 세션 실행, 자동 채점, C레벨 의사결정 시뮬레이터 API
+linux-lab Backend API Server (v0.5.0 - Real Linux Sandbox Edition)
+- WSL2 Ubuntu 24.04 OverlayFS + Namespace 기반 100% 실제 리눅스 쉘 실행 및 실시간 파일/프로세스 채점
+- 레벨별 표준 커리큘럼(Junior ~ C-Level), 승급 배지 및 6대 역량 산출 API
 """
 import json
 import os
@@ -14,7 +14,7 @@ from typing import Dict, Any, List
 from urllib.parse import urlparse
 
 from evaluator import evaluate_terminal_session, get_ai_mentor_hint
-from provisioner import LocalSimShellProvisioner
+from provisioner import create_default_provisioner
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = ROOT_DIR / "scenarios"
@@ -25,7 +25,7 @@ DB_PATH = ROOT_DIR / "backend" / "linux_lab.db"
 TIER_RANK = {"Free": 0, "Pro": 1, "Executive": 2}
 LEVEL_ORDER = {"Junior": 1, "Mid-level": 2, "Senior": 3, "C-Level": 4}
 
-PROVISIONER = LocalSimShellProvisioner()
+PROVISIONER = create_default_provisioner()
 ACTIVE_SESSIONS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -114,7 +114,6 @@ def build_curriculum_progress(user_id: str = "demo-user") -> Dict[str, Any]:
     scenarios = load_scenarios()
     best_scores = get_best_scores(user_id)
 
-    # 6대 역량 누적 점수 계산 (각 역량 최대치 대비 달성 비율 0~100)
     axis_earned: Dict[str, float] = {ax["key"]: 0.0 for ax in curriculum["competency_axes"]}
     axis_max: Dict[str, float] = {ax["key"]: 0.0 for ax in curriculum["competency_axes"]}
 
@@ -174,8 +173,10 @@ def build_curriculum_progress(user_id: str = "demo-user") -> Dict[str, Any]:
         )
 
     return {
-        "version": curriculum["version"],
+        "version": "0.5.0",
         "title": curriculum["title"],
+        "runtime_provider": PROVISIONER.__class__.__name__,
+        "is_real_linux": PROVISIONER.__class__.__name__ != "LocalSimShellProvisioner",
         "competency_profile": competency_profile,
         "earned_badges": earned_badges,
         "tracks": enriched_tracks,
@@ -237,7 +238,16 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/api/health":
-            self._send_json(200, {"status": "ok", "service": "linux-lab-api", "version": "0.4.0"})
+            self._send_json(
+                200,
+                {
+                    "status": "ok",
+                    "service": "linux-lab-api",
+                    "version": "0.5.0",
+                    "provider": PROVISIONER.__class__.__name__,
+                    "is_real_linux": PROVISIONER.__class__.__name__ != "LocalSimShellProvisioner",
+                },
+            )
             return
 
         if path == "/api/user":
@@ -284,6 +294,12 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"error": f"Requires {scenario['required_tier']} tier subscription."})
                 return
 
+            # 이전 활성 세션이 너무 많이 쌓이지 않도록 오래된 세션 정리 (최대 10개 유지)
+            if len(ACTIVE_SESSIONS) >= 10:
+                oldest_sid = next(iter(ACTIVE_SESSIONS))
+                PROVISIONER.destroy(oldest_sid)
+                ACTIVE_SESSIONS.pop(oldest_sid, None)
+
             session_id = str(uuid.uuid4())[:8]
             lab_state = PROVISIONER.allocate(session_id, scenario)
             ACTIVE_SESSIONS[session_id] = {
@@ -294,7 +310,21 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
                 "hint_index": 0,
                 "kpis": dict(scenario.get("initial_kpis", {})),
             }
-            self._send_json(201, {"session_id": session_id, "scenario": scenario, "metrics": lab_state["metrics"]})
+            self._send_json(
+                201,
+                {
+                    "session_id": session_id,
+                    "scenario": scenario,
+                    "metrics": lab_state["metrics"],
+                    "runtime": {
+                        "provider": lab_state.get("provider"),
+                        "is_real_linux": lab_state.get("is_real_linux", False),
+                        "os_info": lab_state.get("os_info", ""),
+                        "hostname": lab_state.get("hostname", "lab"),
+                        "cwd": lab_state.get("cwd", "/root"),
+                    },
+                },
+            )
             return
 
         if path.startswith("/api/sessions/") and path.endswith("/exec"):
@@ -306,7 +336,35 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
             cmd = body.get("command", "")
             output, new_state = PROVISIONER.execute_command(sess["lab_state"], cmd)
             sess["lab_state"] = new_state
-            self._send_json(200, {"output": output, "metrics": new_state["metrics"]})
+            self._send_json(
+                200,
+                {
+                    "output": output,
+                    "metrics": new_state["metrics"],
+                    "cwd": new_state.get("cwd", "/root"),
+                    "hostname": new_state.get("hostname", "lab"),
+                },
+            )
+            return
+
+        if path.startswith("/api/sessions/") and path.endswith("/reset"):
+            session_id = path.split("/")[3]
+            sess = ACTIVE_SESSIONS.get(session_id)
+            if not sess:
+                self._send_json(404, {"error": "Session not found"})
+                return
+            PROVISIONER.destroy(session_id)
+            new_state = PROVISIONER.allocate(session_id, sess["scenario"])
+            sess["lab_state"] = new_state
+            sess["started_at"] = time.time()
+            self._send_json(
+                200,
+                {
+                    "message": "Sandbox reset to clean initial fault state.",
+                    "metrics": new_state["metrics"],
+                    "cwd": new_state.get("cwd", "/root"),
+                },
+            )
             return
 
         if path.startswith("/api/sessions/") and path.endswith("/hint"):
@@ -327,7 +385,13 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": "Session not found"})
                 return
             postmortem = body.get("postmortem", "")
-            result = evaluate_terminal_session(sess["scenario"], sess["lab_state"], sess["started_at"], postmortem)
+            result = evaluate_terminal_session(
+                sess["scenario"],
+                sess["lab_state"],
+                sess["started_at"],
+                postmortem,
+                provisioner=PROVISIONER,
+            )
             if result["passed"]:
                 record_completion("demo-user", sess["scenario"]["id"], result["total_score"], result["mttr_seconds"])
             self._send_json(200, result)
@@ -365,12 +429,14 @@ class LinuxLabHandler(BaseHTTPRequestHandler):
 def run_server(host: str = "127.0.0.1", port: int = 8080) -> None:
     init_db()
     server = ThreadingHTTPServer((host, port), LinuxLabHandler)
-    print(f"[linux-lab] Server running at http://{host}:{port}")
+    print(f"[linux-lab v0.5.0] Server running at http://{host}:{port} (Provider: {PROVISIONER.__class__.__name__})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        for sid in list(ACTIVE_SESSIONS.keys()):
+            PROVISIONER.destroy(sid)
         server.server_close()
 
 

@@ -2,6 +2,17 @@
 
 리눅스 엔지니어 실무 시나리오 학습 플랫폼 설계 및 진행 과정의 버전 기록입니다.
 
+## [v0.5.0] - 2026-11-30
+### Added
+- **실제 리눅스 실습 샌드박스(`WSLOverlayLinuxProvisioner`) 구현**:
+  - WSL2 `Ubuntu 24.04.3 LTS` (Linux 6.6) 기반 세션별 독립 **OverlayFS(Copy-on-Write)** 루트 파일시스템 및 **UTS/Network Namespace(`unshare`)** 격리 적용
+  - 모든 표준 리눅스 명령어(`grep`, `awk`, `sed`, `find`, `stat`, `chmod`, `ps`, `pkill`, `ionice`, `python3`, 파이프라인, 리다이렉션 등) 자유 실행 및 `cd` 작업 디렉토리 유지 지원
+- **실제 시스템 상태 기반 채점(`backend/real_scenarios.py`)**:
+  - 9종 터미널 시나리오 전체에 실제 파일·권한·백그라운드 프로세스 장애 주입 및 실시간 상태 검증(`check_live_state`) 적용
+- **웹 터미널 실전 UX 강화**:
+  - 실시간 OS/커널 배너, 동적 경로 프롬프트, `↑`/`↓` 명령어 히스토리, `[🔄 샌드박스 초기화]` API 및 버튼 추가
+- 문서 파일: [v0.5.0_real_linux_sandbox.md](./v0.5.0_real_linux_sandbox.md)
+
 ## [v0.4.0] - 2026-11-27
 ### Added
 - **레벨별 표준 학습 커리큘럼(`curriculum/curriculum.json`) 구현**:
