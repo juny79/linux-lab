@@ -437,6 +437,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8080) -> None:
     finally:
         for sid in list(ACTIVE_SESSIONS.keys()):
             PROVISIONER.destroy(sid)
+        if hasattr(PROVISIONER, "close"):
+            PROVISIONER.close()
         server.server_close()
 
 

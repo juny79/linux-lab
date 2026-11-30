@@ -4,10 +4,11 @@ Lab Provisioner Layer (v0.5.0)
 - OnPremFirecrackerProvisioner: 온프레미스 리눅스 베어메탈 KVM + Firecracker MicroVM 어댑터
 - LocalSimShellProvisioner: 리눅스 커널 미지원 환경을 위한 선언적 규칙 기반 폴백 시뮬레이터
 """
+import atexit
 import base64
 import copy
 import subprocess
-from typing import Dict, Any, Tuple, List
+from typing import Dict, Any, Tuple, List, Optional
 
 from real_scenarios import COMMON_SANDBOX_SHIMS, REAL_SCENARIO_CONFIGS
 
@@ -35,8 +36,31 @@ class WSLOverlayLinuxProvisioner(BaseProvisioner):
 
     def __init__(self, distro: str = "Ubuntu"):
         self.distro = distro
+        self._keepalive_proc: Optional[subprocess.Popen] = None
+        self._ensure_keepalive()
+        atexit.register(self.close)
+
+    def _ensure_keepalive(self) -> None:
+        """WSL2가 8초 유휴 타이머로 자동 종료되어 OverlayFS 마운트가 풀리는 현상을 방지합니다."""
+        if self._keepalive_proc is not None and self._keepalive_proc.poll() is None:
+            return
+        try:
+            self._keepalive_proc = subprocess.Popen(
+                ["wsl.exe", "-d", self.distro, "-u", "root", "--", "bash", "-c", "exec sleep infinity"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            self._keepalive_proc = None
+
+    def close(self) -> None:
+        if self._keepalive_proc is not None and self._keepalive_proc.poll() is None:
+            self._keepalive_proc.terminate()
+            self._keepalive_proc = None
 
     def _run_wsl_root(self, bash_script: str, timeout: int = 12) -> Tuple[int, str]:
+        self._ensure_keepalive()
         normalized = bash_script.replace("\r\n", "\n")
         try:
             proc = subprocess.run(
@@ -87,7 +111,7 @@ class WSLOverlayLinuxProvisioner(BaseProvisioner):
 
         init_script = f"""
 set -e
-SDIR="/tmp/linux-lab/{session_id}"
+SDIR="/var/lib/linux-lab-sessions/{session_id}"
 mkdir -p "$SDIR/upper" "$SDIR/work" "$SDIR/merged"
 mount -t overlay overlay -o "lowerdir=/,upperdir=$SDIR/upper,workdir=$SDIR/work" "$SDIR/merged"
 mount -t proc proc "$SDIR/merged/proc"
@@ -112,6 +136,7 @@ echo "${{OS_NAME}} (${{KVER}})"
             "os_info": os_info,
             "session_id": session_id,
             "scenario_id": sid,
+            "_scenario_ref": scenario,
             "hostname": hostname,
             "cwd": "/root",
             "metrics": copy.deepcopy(scenario.get("metrics", {"cpu": 15, "memory": 30, "disk": 40})),
@@ -134,10 +159,17 @@ echo "${{OS_NAME}} (${{KVER}})"
         m_b64 = base64.b64encode(metrics_cmd.replace("\r\n", "\n").encode("utf-8")).decode("ascii")
 
         exec_wrapper = f"""
-SDIR="/tmp/linux-lab/{session_id}"
+SDIR="/var/lib/linux-lab-sessions/{session_id}"
 if [[ ! -d "$SDIR/merged/bin" ]]; then
-  echo "Sandbox session expired or unmounted."
-  exit 1
+  if [[ -d "$SDIR/upper" && -d "$SDIR/work" ]]; then
+    mkdir -p "$SDIR/merged"
+    mount -t overlay overlay -o "lowerdir=/,upperdir=$SDIR/upper,workdir=$SDIR/work" "$SDIR/merged"
+    mount -t proc proc "$SDIR/merged/proc" 2>/dev/null || true
+    mount --bind /dev "$SDIR/merged/dev" 2>/dev/null || true
+  else
+    echo "__LL_REALLOCATE__"
+    exit 0
+  fi
 fi
 
 echo "{cmd_b64}" | base64 -d > "$SDIR/merged/tmp/.ll_user_cmd.sh"
@@ -167,6 +199,11 @@ printf "%s\n__LL_META__:%s|%s\n" "$OUT" "$CWD_NOW" "$METRICS_NOW"
 """
         _, raw_out = self._run_wsl_root(exec_wrapper, timeout=10)
 
+        if "__LL_REALLOCATE__" in raw_out and "_scenario_ref" in session_state:
+            re_state = self.allocate(session_id, session_state["_scenario_ref"])
+            session_state.update(re_state)
+            _, raw_out = self._run_wsl_root(exec_wrapper, timeout=10)
+
         if "__LL_META__:" in raw_out:
             cmd_out, meta_part = raw_out.rsplit("__LL_META__:", 1)
             cmd_out = cmd_out.rstrip("\n")
@@ -193,7 +230,7 @@ printf "%s\n__LL_META__:%s|%s\n" "$OUT" "$CWD_NOW" "$METRICS_NOW"
         if not checks:
             return []
 
-        lines = ['SDIR="/tmp/linux-lab/' + session_id + '"']
+        lines = ['SDIR="/var/lib/linux-lab-sessions/' + session_id + '"']
         for idx, chk in enumerate(checks):
             c_b64 = base64.b64encode(chk["cmd"].encode("utf-8")).decode("ascii")
             lines.append(
@@ -215,7 +252,7 @@ printf "%s\n__LL_META__:%s|%s\n" "$OUT" "$CWD_NOW" "$METRICS_NOW"
 
     def destroy(self, session_id: str) -> None:
         cleanup = f"""
-SDIR="/tmp/linux-lab/{session_id}"
+SDIR="/var/lib/linux-lab-sessions/{session_id}"
 if [[ -d "$SDIR" ]]; then
   fuser -km "$SDIR/merged" >/dev/null 2>&1 || true
   umount -l "$SDIR/merged/dev" 2>/dev/null || true

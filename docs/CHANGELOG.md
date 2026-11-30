@@ -2,6 +2,13 @@
 
 리눅스 엔지니어 실무 시나리오 학습 플랫폼 설계 및 진행 과정의 버전 기록입니다.
 
+## [v0.5.1] - 2026-11-30
+### Fixed
+- **WSL2 유휴 종료(Idle Timeout)로 인한 OverlayFS 언마운트(`Sandbox session expired or unmounted`) 해결**:
+  - 백엔드 기동 시 경량 WSL2 Keep-Alive 프로세스(`sleep infinity`)를 유지하여 8초 유휴 절전 방지 및 명령어 응답 지연 단축
+  - 세션 OverlayFS 저장 경로를 휘발성 `/tmp`에서 영구 디스크(`/var/lib/linux-lab-sessions`)로 이전
+  - 예기치 않은 마운트 해제 시 `upperdir` 작업 내역을 무손실 재마운트하는 **Auto-Remount 자가 복구** 로직 추가
+
 ## [v0.5.0] - 2026-11-30
 ### Added
 - **실제 리눅스 실습 샌드박스(`WSLOverlayLinuxProvisioner`) 구현**:

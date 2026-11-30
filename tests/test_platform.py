@@ -7,6 +7,7 @@ import json
 import sqlite3
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -39,6 +40,8 @@ class LinuxLabV050E2ETest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         for sid in list(server.ACTIVE_SESSIONS.keys()):
             server.PROVISIONER.destroy(sid)
+        if hasattr(server.PROVISIONER, "close"):
+            server.PROVISIONER.close()
         server.ACTIVE_SESSIONS.clear()
         cls.httpd.shutdown()
         cls.httpd.server_close()
@@ -89,7 +92,17 @@ class LinuxLabV050E2ETest(unittest.TestCase):
         is_real = health["is_real_linux"]
 
         if is_real:
-            # 실제 Ubuntu 리눅스 환경에서는 cd 이동, 파이프라인, 자유 명령어로 해결 가능함을 검증
+            # 1) j02 시나리오 생성 후 10초 유휴 대기(WSL2 기본 8초 idle timeout 초과) 뒤에도 'cd ..'가 정상 동작하는지 검증!
+            status_idle, sess_idle = self._req("POST", "/api/sessions", {"scenario_id": "j02-systemd-unit-typo"})
+            self.assertEqual(status_idle, 201)
+            sid_idle = sess_idle["session_id"]
+            time.sleep(10)
+            st_cd, r_cd = self._req("POST", f"/api/sessions/{sid_idle}/exec", {"command": "cd .. && pwd"})
+            self.assertEqual(st_cd, 200)
+            self.assertNotIn("expired or unmounted", r_cd["output"])
+            self.assertEqual(r_cd["cwd"], "/")
+
+            # 2) 실제 Ubuntu 리눅스 환경에서는 cd 이동, 파이프라인, 자유 명령어로 해결 가능함을 검증
             status, sess = self._req("POST", "/api/sessions", {"scenario_id": "j01-disk-full"})
             self.assertEqual(status, 201)
             sid = sess["session_id"]
